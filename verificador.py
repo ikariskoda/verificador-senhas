@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Verificador de Força de Senhas — ferramenta 100% local.
+Verificador de Força de Senhas. Ferramenta 100% local.
 
 Avalia uma senha sem enviar nada para a internet:
   - tamanho e variedade de caracteres
@@ -8,10 +8,14 @@ Avalia uma senha sem enviar nada para a internet:
   - padrões comuns (sequências, repetições, datas, teclado)
   - presença numa lista local de senhas comuns/vazadas
 
+Também gera senhas fortes aleatórias (--gerar) e estima quanto tempo
+um ataque de força bruta levaria para quebrar a senha.
+
 Uso:
     python verificador.py "MinhaSenha123"
     python verificador.py            # modo interativo (senha oculta)
     python verificador.py --json "MinhaSenha123"
+    python verificador.py --gerar    # gera uma senha forte e a avalia
 """
 
 import argparse
@@ -20,6 +24,8 @@ import json
 import math
 import os
 import re
+import secrets
+import string
 import sys
 
 # Caminho da lista local de senhas comuns (mesma pasta do script).
@@ -81,6 +87,93 @@ def entropia(senha):
     if alfabeto == 0 or not senha:
         return 0.0
     return round(len(senha) * math.log2(alfabeto), 1)
+
+
+# Tentativas por segundo de um ataque de força bruta potente.
+TENTATIVAS_POR_SEGUNDO = 10_000_000_000  # 10 bilhões
+
+
+def tempo_quebra_segundos(bits):
+    """Segundos para quebrar por força bruta: 2^entropia / 10^10.
+
+    É uma estimativa otimista: assume que o atacante precisa testar
+    todas as combinações. Na prática, dicionários e padrões conhecidos
+    quebram senhas previsíveis bem mais rápido.
+    """
+    return (2.0 ** bits) / TENTATIVAS_POR_SEGUNDO
+
+
+def formatar_tempo_quebra(segundos):
+    """Converte segundos em uma unidade legível."""
+    if segundos < 1:
+        return "menos de 1 segundo"
+    unidades = [
+        ("século", "séculos", 100 * 365.25 * 24 * 3600),
+        ("ano", "anos", 365.25 * 24 * 3600),
+        ("dia", "dias", 24 * 3600),
+        ("hora", "horas", 3600),
+        ("minuto", "minutos", 60),
+        ("segundo", "segundos", 1),
+    ]
+    for singular, plural, tamanho in unidades:
+        valor = segundos / tamanho
+        if valor >= 1:
+            if valor >= 1_000_000:
+                return f"{valor:.2e} {plural}"
+            arredondado = round(valor, 1)
+            if arredondado == int(arredondado):
+                n = int(arredondado)
+                return f"{n} {singular if n == 1 else plural}"
+            return f"{arredondado} {plural}"
+    return "menos de 1 segundo"
+
+
+# Símbolos usados na geração de senhas (teclado comum, sem espaço).
+SIMBOLOS = "!@#$%&*?+-="
+
+
+def gerar_senha(tamanho=16, com_simbolos=True):
+    """Gera uma senha aleatória com o módulo secrets.
+
+    Garante pelo menos um caractere de cada tipo usado e embaralha
+    o resultado. Devolve a senha gerada.
+    """
+    grupos = [string.ascii_lowercase, string.ascii_uppercase,
+              string.digits]
+    if com_simbolos:
+        grupos.append(SIMBOLOS)
+    if tamanho < len(grupos):
+        raise ValueError(
+            f"tamanho mínimo é {len(grupos)} para incluir todos os tipos")
+    senha = [secrets.choice(grupo) for grupo in grupos]
+    todos = "".join(grupos)
+    senha += [secrets.choice(todos) for _ in range(tamanho - len(grupos))]
+    # Embaralhamento de Fisher-Yates com secrets (sem importar random).
+    for i in range(len(senha) - 1, 0, -1):
+        j = secrets.randbelow(i + 1)
+        senha[i], senha[j] = senha[j], senha[i]
+    return "".join(senha)
+
+
+def gerar_senha_forte(tamanho=16, com_simbolos=True, senhas_comuns=None):
+    """Gera uma senha e repete até ela ser Forte ou Muito forte.
+
+    Avalia cada candidata com o próprio verificador. Devolve a senha.
+    Se nenhuma tentativa atingir o nível em 200 tentativas (o que só
+    acontece com tamanhos muito pequenos), devolve a melhor encontrada.
+    """
+    senhas_comuns = senhas_comuns or set()
+    melhor = None
+    melhor_pontos = -1
+    for _ in range(200):
+        candidata = gerar_senha(tamanho, com_simbolos)
+        resultado = avaliar(candidata, senhas_comuns)
+        if resultado["classificacao"] in ("Forte", "Muito forte"):
+            return candidata
+        if resultado["pontuacao"] > melhor_pontos:
+            melhor_pontos = resultado["pontuacao"]
+            melhor = candidata
+    return melhor
 
 
 def detectar_padroes(senha):
@@ -199,19 +292,23 @@ def avaliar(senha, senhas_comuns):
     if not tipos["símbolos"]:
         sugestoes.append("Adicione símbolos (ex.: ! @ # $ % & *).")
     if comum:
-        sugestoes.append("Essa senha está numa lista de senhas vazadas — "
-                         "nunca a use, troque imediatamente.")
+        sugestoes.append("Essa senha está numa lista de senhas vazadas. "
+                         "Nunca a use, troque imediatamente.")
     for p in padroes:
         sugestoes.append(f"Evite o padrão detectado: {p}.")
     if not sugestoes:
         sugestoes.append("Boa senha! Guarde-a num gerenciador de senhas "
                          "e não a reutilize em outros serviços.")
 
+    segundos_quebra = tempo_quebra_segundos(bits)
+
     return {
         "senha_tamanho": len(senha),
         "variedade": tipos,
         "tipos_presentes": n_tipos,
         "entropia_bits": bits,
+        "tempo_quebra_segundos": segundos_quebra,
+        "tempo_quebra_estimado": formatar_tempo_quebra(segundos_quebra),
         "padroes": padroes,
         "senha_comum": comum,
         "pontuacao": pontos,
@@ -234,7 +331,9 @@ def imprimir_relatorio(resultado):
     print(f"Tipos de caracteres:  {', '.join(tipos) or 'nenhum'} "
           f"({resultado['tipos_presentes']}/4)")
     print(f"Entropia estimada:   {resultado['entropia_bits']} bits")
-    print(f"Senha comum/vazada:  {'SIM — perigo!' if resultado['senha_comum'] else 'não'}")
+    print(f"Tempo p/ quebrar:    {resultado['tempo_quebra_estimado']} "
+          f"(força bruta, 10 bilhões de tentativas/segundo)")
+    print(f"Senha comum/vazada:  {'SIM, perigo!' if resultado['senha_comum'] else 'não'}")
     if resultado["padroes"]:
         print("Padrões detectados:")
         for p in resultado["padroes"]:
@@ -259,21 +358,44 @@ def main():
                              "interativo pede a senha sem exibi-la)")
     parser.add_argument("--json", action="store_true",
                         help="imprime o resultado em JSON")
+    parser.add_argument("--gerar", action="store_true",
+                        help="gera uma senha forte aleatória e a avalia")
+    parser.add_argument("--tamanho", type=int, default=16,
+                        help="tamanho da senha gerada (padrão: 16)")
+    parser.add_argument("--sem-simbolos", action="store_true",
+                        help="gera a senha sem símbolos")
     args = parser.parse_args()
 
-    senha = args.senha
-    if senha is None:
-        senha = getpass.getpass("Digite a senha (não será exibida): ")
-        if not senha:
-            print("Nenhuma senha digitada.", file=sys.stderr)
-            sys.exit(1)
-
     senhas_comuns = carregar_senhas_comuns()
+
+    gerada = None
+    if args.gerar:
+        try:
+            gerada = gerar_senha_forte(args.tamanho,
+                                       not args.sem_simbolos,
+                                       senhas_comuns)
+        except ValueError as erro:
+            print(f"Erro: {erro}", file=sys.stderr)
+            sys.exit(2)
+        senha = gerada
+    else:
+        senha = args.senha
+        if senha is None:
+            senha = getpass.getpass("Digite a senha (não será exibida): ")
+            if not senha:
+                print("Nenhuma senha digitada.", file=sys.stderr)
+                sys.exit(1)
+
     resultado = avaliar(senha, senhas_comuns)
 
     if args.json:
-        print(json.dumps(resultado, ensure_ascii=False, indent=2))
+        saida = dict(resultado)
+        if gerada is not None:
+            saida = {"senha_gerada": gerada, **resultado}
+        print(json.dumps(saida, ensure_ascii=False, indent=2))
     else:
+        if gerada is not None:
+            print(f"Senha gerada: {gerada}\n")
         imprimir_relatorio(resultado)
 
 
