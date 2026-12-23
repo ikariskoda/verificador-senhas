@@ -1,0 +1,3 @@
+# Verificador de Senhas — usa apenas a biblioteca padrão do Python 3.
+# Nenhuma dependência externa é necessária.
+# Requer: Python 3.8 ou superior.
