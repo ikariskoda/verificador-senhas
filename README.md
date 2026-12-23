@@ -3,7 +3,7 @@
 Ferramenta de linha de comando (CLI) que avalia a força de uma senha — **100% local**.
 Nada é enviado para a internet: a senha digitada nunca sai do seu computador.
 
-> Projeto 3 de 3 do portfólio — segurança da informação na prática.
+Projeto de portfólio em segurança da informação, na prática.
 
 ## O problema
 
@@ -31,8 +31,8 @@ Pense na senha como a fechadura da sua porta digital. O verificador olha 4 coisa
    dão `8 × log₂(26) ≈ 37,6 bits`.
 4. **Padrões previsíveis** — sequências (`123`, `abc`), repetições (`aaa`), datas
    (`2024`, aniversário), sequências de teclado (`qwerty`) e palavras comuns
-   (`senha`, `admin`). O atacante testa esses padrões primeiro, então eles
-   derrubam a nota mesmo que a senha pareça longa.
+   (`senha`, `admin`). O atacante testa esses padrões primeiro, então eles derrubam
+   a nota mesmo que a senha pareça longa.
 5. **Senha comum/vazada** — a senha é comparada com uma lista local de 84 senhas
    famosas de vazamentos (arquivo `senhas_comuns.txt`). Se estiver na lista, é
    **Fraca** na hora: milhões de pessoas já usaram essa senha e ela está nos
@@ -49,10 +49,24 @@ No final, a ferramenta dá uma **pontuação de 0 a 100** e uma classificação:
 
 ## Tecnologias
 
-- **Python 3.8+** — apenas a **biblioteca padrão** (`argparse`, `getpass`, `math`, `re`, `json`).
-  Nenhuma dependência externa (ver `requirements.txt`).
+- **Python 3.8+** — apenas a **biblioteca padrão** (`argparse`, `getpass`, `math`,
+  `re`, `json`). Nenhuma dependência externa (ver `requirements.txt`).
 - Arquivo de dados local `senhas_comuns.txt` (84 senhas famosas de vazamentos).
 - Funciona em Linux, Windows e macOS.
+
+## Pré-requisitos
+
+- Python 3.8 ou superior. Não precisa instalar nada além disso.
+
+## Instalação
+
+```bash
+# 1. Clone o repositório
+git clone https://github.com/ikariskoda/verificador-senhas.git
+cd verificador-senhas
+
+# 2. Pronto — não há dependências para instalar.
+```
 
 ## Como usar
 
